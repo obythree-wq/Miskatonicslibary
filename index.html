@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Miskatonic's Archives</title>
+  <meta name="description" content="Miskatonic's Archives : lecteur audio">
+  <meta name="theme-color" content="#1f4a3c">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Miskatonic's Archives">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- ───────── Bibliothèque ───────── -->
+  <section id="library" class="screen">
+    <header class="bar">
+      <img class="brand" src="icons/logo.webp" alt="" width="40" height="40">
+      <h1>Miskatonic's Archives</h1>
+      <div class="actions">
+        <button id="viewBtn" class="icon-btn" type="button"></button>
+        <button id="refreshBtn" class="icon-btn" type="button" aria-label="Actualiser"></button>
+      </div>
+    </header>
+
+    <div class="tools">
+      <div class="search">
+        <span class="search-icon" id="searchIcon"></span>
+        <input id="search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off"
+               autocapitalize="off" spellcheck="false" placeholder="Rechercher dans les archives…"
+               aria-label="Rechercher">
+        <button id="clearBtn" class="icon-btn small" type="button" aria-label="Effacer" hidden></button>
+      </div>
+      <div class="tools-row">
+        <span id="count" class="muted"></span>
+        <label class="sort">
+          <span id="sortIcon"></span>
+          <span class="sr">Trier</span>
+          <select id="sort" aria-label="Trier par">
+            <option value="TITLE">Trier : Alphabétique</option>
+            <option value="ARTIST">Trier : Artistes</option>
+            <option value="DATE">Trier : Date d'ajout</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <p id="notice" class="notice" hidden></p>
+    <main id="content"></main>
+    <p id="version" class="version"></p>
+  </section>
+
+  <!-- ───────── Lecture ───────── -->
+  <section id="player" class="screen" hidden>
+    <header class="bar">
+      <button id="backBtn" class="icon-btn" type="button" aria-label="Retour"></button>
+      <h1 id="albumTitle"></h1>
+    </header>
+
+    <div class="player-body">
+      <div id="playerCover" class="player-cover"></div>
+      <h2 id="trackTitle"></h2>
+      <p id="trackMeta" class="muted"></p>
+
+      <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Position">
+      <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+
+      <div class="controls">
+        <button id="prevBtn" class="icon-btn big" type="button" aria-label="Morceau précédent"></button>
+        <button id="backSkipBtn" class="icon-btn big skip" type="button" aria-label="Reculer de 15 secondes"></button>
+        <button id="playBtn" class="play-btn" type="button" aria-label="Lecture"></button>
+        <button id="fwdSkipBtn" class="icon-btn big skip fwd" type="button" aria-label="Avancer de 15 secondes"></button>
+        <button id="nextBtn" class="icon-btn big" type="button" aria-label="Morceau suivant"></button>
+      </div>
+
+      <ol id="tracks" class="tracks"></ol>
+    </div>
+  </section>
+
+  <!-- ───────── Mini-lecteur (bibliothèque, dès qu'une histoire est lancée) ───────── -->
+  <footer id="mini" class="mini" hidden>
+    <div class="mini-progress"><span id="miniBar"></span></div>
+    <button id="miniOpen" class="mini-info" type="button" aria-label="Ouvrir le lecteur">
+      <span id="miniCover" class="mini-cover"></span>
+      <span class="mini-txt"><span id="miniTitle" class="mini-t"></span><span id="miniSub" class="mini-s"></span></span>
+    </button>
+    <div class="mini-controls">
+      <button id="miniPrev" class="icon-btn" type="button" aria-label="Morceau précédent"></button>
+      <button id="miniBack" class="icon-btn skip" type="button" aria-label="Reculer de 15 secondes"></button>
+      <button id="miniPlay" class="play-btn mini-play" type="button" aria-label="Lecture"></button>
+      <button id="miniFwd" class="icon-btn skip fwd" type="button" aria-label="Avancer de 15 secondes"></button>
+      <button id="miniNext" class="icon-btn" type="button" aria-label="Morceau suivant"></button>
+    </div>
+  </footer>
+
+  <!-- ───────── Écran de chargement : logo et lumière tamisée oscillante ───────── -->
+  <div id="loader" class="loader on" role="status" aria-live="polite">
+    <div class="loader-glow"></div>
+    <img class="loader-logo" src="icons/logo.webp" alt="Miskatonic's Archives">
+    <span class="sr">Chargement en cours…</span>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <audio id="audio" preload="metadata" playsinline></audio>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
