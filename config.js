@@ -13,7 +13,7 @@
 //       API_KEY    : clé API Google Drive restreinte à l'adresse du site (voir README.md).
 //       Laissez WORKER_URL vide.
 window.CONFIG = {
-  FOLDER_ID: "",
-  WORKER_URL: "",
+  FOLDER_ID: "1z2NncmSkZuqWggvqCzcTH8zdEiINB13N",
+  WORKER_URL: "https://miskatonic.obythree.workers.dev",
   API_KEY: "",
 };
