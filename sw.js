@@ -4,7 +4,7 @@
 // IMPORTANT : tous les sites « pseudo.github.io/… » partagent la même origine, donc le même stockage de cache.
 // Le nom du cache est donc propre à cette appli, et le nettoyage ne touche que ses propres anciennes versions.
 const PREFIX = 'miskatonic-shell-';
-const CACHE = PREFIX + 'v4';
+const CACHE = PREFIX + 'v5';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/logo.webp',

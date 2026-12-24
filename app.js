@@ -5,7 +5,7 @@
    Dossier Drive partagé → un sous-dossier = un album.
    ════════════════════════════════════════════════════════════ */
 
-const VERSION = '1.4';
+const VERSION = '2.0';
 const CFG = window.CONFIG || {};
 const API = 'https://www.googleapis.com/drive/v3/files';
 const KEY = String(CFG.API_KEY || '').trim();
@@ -256,7 +256,7 @@ function saveTagCache() {
 
 async function scanAlbum(folder) {
   const docs = await listFolder(folder.id);
-  const audio = docs.filter(isAudio).sort((a, b) => natural(a.name, b.name));
+  const audio = docs.filter(isAudio).sort((a, b) => natural(parseSecretName(baseName(a.name)).name, parseSecretName(baseName(b.name)).name));
   if (!audio.length) return null;
 
   const images = docs.filter(isImage);
@@ -270,22 +270,26 @@ async function scanAlbum(folder) {
   const year = tagged.map(([, t]) => t.year).find(Boolean) || '';
   const addedTime = [folder.createdTime, ...audio.map((a) => a.createdTime)].filter(Boolean).sort().pop() || '';
 
-  const m = SECRET_SUFFIX.exec(folder.name);
-  const folderTitle = m ? (m[1] || folder.name) : folder.name;
+  // Titre de l'album = nom du dossier (sans « #motclé »), jamais les étiquettes des mp3.
+  const fn = parseSecretName(folder.name);
 
   return {
     id: folder.id,
-    secret: m ? secretHash(m[2]) : undefined,
-    title: first.album || folderTitle,
+    secret: fn.secret,
+    title: fn.name,
     artist,
     year,
     coverId: cover ? cover.id : null,
     addedTime,
-    tracks: tagged.map(([doc, t]) => ({
-      id: doc.id,
-      title: t.title || baseName(doc.name),
-      artist: t.artist || artist,
-    })),
+    tracks: tagged.map(([doc, t]) => {
+      const fnm = parseSecretName(baseName(doc.name));
+      return {
+        id: doc.id,
+        title: t.title || fnm.name,
+        artist: t.artist || artist,
+        secret: fnm.secret,
+      };
+    }),
   };
 }
 
@@ -301,12 +305,13 @@ async function scan() {
   // MP3 posés directement à la racine (sans sous-dossier) : une histoire d'un seul morceau.
   const singles = await pool(rootAudio, 3, async (a) => {
     const tags = await getTags(a, FOLDER);
-    const name = baseName(a.name);
-    const cover = rootImages.find((i) => baseName(i.name).toLowerCase() === name.toLowerCase());
+    const sn = parseSecretName(baseName(a.name));
+    const name = sn.name;
+    const cover = rootImages.find((i) => baseName(i.name).toLowerCase() === baseName(a.name).toLowerCase() || baseName(i.name).toLowerCase() === name.toLowerCase());
     const artist = tags.albumArtist || tags.artist || 'Artiste inconnu';
     const title = tags.title || name;
     return {
-      id: a.id, title, artist, year: tags.year || '',
+      id: a.id, title, artist, year: tags.year || '', secret: sn.secret,
       coverId: cover ? cover.id : null,
       addedTime: a.createdTime || a.modifiedTime || '',
       tracks: [{ id: a.id, title, artist }],
@@ -325,7 +330,7 @@ let scanning = false;
 let lastScan = 0;
 let errorMsg = '';
 let query = '';
-let sortOption = ['TITLE', 'ARTIST', 'DATE'].includes(store.get('sort')) ? store.get('sort') : 'TITLE';
+let sortOption = ['TITLE', 'ARTIST', 'DATE', 'YEAR'].includes(store.get('sort')) ? store.get('sort') : 'TITLE';
 let viewMode = store.get('view') === 'LIST' ? 'LIST' : 'GRID';
 
 /* ───────── Albums secrets ─────────
@@ -333,6 +338,12 @@ let viewMode = store.get('view') === 'LIST' ? 'LIST' : 'GRID';
    Il n'apparaît qu'après avoir tapé exactement ce mot clé dans la barre de recherche, puis reste visible.
    Le mot clé n'est jamais conservé en clair dans l'appli : seule une empreinte l'est (simple discrétion, pas un coffre-fort). */
 const SECRET_SUFFIX = /^(.*?)\s*#\s*([^#]+?)\s*$/;
+/** « Titre #motclé » → { name: 'Titre', secret: empreinte } ; sans mot clé (ou « #3 » seul) → { name, secret: undefined }. */
+function parseSecretName(raw) {
+  const m = SECRET_SUFFIX.exec(String(raw || ''));
+  if (!m || /^\d+$/.test(m[2]) || !m[1]) return { name: String(raw || ''), secret: undefined };
+  return { name: m[1], secret: secretHash(m[2]) };
+}
 const secretKey = (w) => norm(w).replace(/\s+/g, ' ').trim();
 function secretHash(w) {
   // empreinte cyrb53 (non cryptographique)
@@ -348,22 +359,35 @@ function secretHash(w) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 let unlocked = new Set(store.getJSON('secrets_v1', []));
+const isHidden = (x) => !!x.secret && !unlocked.has(x.secret);
 function applyVisibility() {
-  albums = allAlbums.filter((a) => !a.secret || unlocked.has(a.secret));
+  albums = allAlbums
+    .filter((a) => !isHidden(a))
+    .map((a) => (a.tracks.some(isHidden) ? { ...a, tracks: a.tracks.filter((t) => !isHidden(t)) } : a))
+    .filter((a) => a.tracks.length);
+  // L'album en cours de lecture / affiché est remplacé par sa nouvelle version (pistes révélées), sans couper le son.
+  const same = (old) => (old ? albums.find((a) => a.id === old.id) || old : old);
+  if (player.album) {
+    const cur = track();
+    player.album = same(player.album);
+    if (cur) { const i = player.album.tracks.findIndex((t) => t.id === cur.id); if (i >= 0) player.index = i; }
+  }
+  viewAlbum = same(viewAlbum);
 }
 function tryUnlock(text) {
   const key = secretKey(text);
   if (!key) return false;
   const h = secretHash(key);
-  if (unlocked.has(h) || !allAlbums.some((a) => a.secret === h)) return false;
+  if (unlocked.has(h) || !allAlbums.some((a) => a.secret === h || a.tracks.some((t) => t.secret === h))) return false;
   unlocked.add(h);
   store.setJSON('secrets_v1', [...unlocked]);
-  const n = allAlbums.filter((a) => a.secret === h).length;
+  const n = allAlbums.filter((a) => a.secret === h || a.tracks.some((t) => t.secret === h)).length;
   applyVisibility();
   query = '';
   $('search').value = '';
   $('clearBtn').hidden = true;
   toast(n > 1 ? `${n} archives secrètes révélées` : 'Une archive secrète est révélée');
+  if (!$('player').hidden) renderPlayerMeta();
   return true;
 }
 
@@ -373,6 +397,10 @@ function displayedAlbums() {
     norm(a.title).includes(q) || norm(a.artist).includes(q) || a.tracks.some((t) => norm(t.title).includes(q)));
   if (sortOption === 'ARTIST') {
     filtered.sort((a, b) => natural(a.artist, b.artist) || natural(a.title, b.title));
+  } else if (sortOption === 'YEAR') {
+    // Chronologique (année inscrite dans les mp3) ; sans année en dernier ; à égalité, ordre alphabétique.
+    const yr = (a) => (/^\d{4}$/.test(a.year) ? Number(a.year) : Infinity);
+    filtered.sort((a, b) => (yr(a) === yr(b) ? natural(a.title, b.title) : yr(a) - yr(b)));
   } else if (sortOption === 'DATE') {
     filtered.sort((a, b) => String(b.addedTime).localeCompare(String(a.addedTime)));
   } else {
@@ -509,8 +537,8 @@ function renderContent() {
 
   const last = !query ? albums.find((a) => a.id === store.get('last_album')) : null;
   const resume = last
-    ? `<button class="resume" type="button" data-open="${esc(last.id)}">${coverHTML(last)}
-         <span class="txt"><span class="lbl">Reprendre la lecture</span><div class="t">${esc(last.title)}</div></span>${ICON.play}</button>`
+    ? `<button class="resume" type="button" data-resume="${esc(last.id)}">${coverHTML(last)}
+         <span class="txt"><span class="lbl">Reprendre la lecture</span><div class="t mq"><span class="mq-in">${esc(last.title)}</span></div></span>${ICON.play}</button>`
     : '';
 
   const items = viewMode === 'GRID'
@@ -528,12 +556,14 @@ function renderContent() {
         </button>`).join('')}</div>`;
 
   content.innerHTML = resume + items;
+  fitMarquee();
 }
 
 /* ═════════════ Lecteur ═════════════ */
 
 const audio = $('audio');
 const player = { album: null, index: 0, finished: false };
+let viewAlbum = null;   // album affiché sur l'écran de lecture (peut différer de celui qui joue)
 let pendingSeek = 0;
 let srcStage = 0;
 let dragging = false;
@@ -541,13 +571,66 @@ let lastPosState = 0;
 
 const track = () => (player.album ? player.album.tracks[player.index] : null);
 
-/* Progression : une position mémorisée par album, comme sur Android. */
+/* Progression : une position mémorisée par MORCEAU (tp_<id> = « position|durée » en ms), plus un repère
+   « dernier morceau écouté » par album (p_<album>) qui sert au bandeau « Reprendre la lecture ». */
+const LS_PREFIX = 'miskatonic_';
+const DONE_RATIO = 0.97;
+const tpCache = new Map();
+let legacyP = null;           // anciennes positions « par album » (p_<album> = pos|morceau), reprises au passage
+let ready = false;            // vrai quand le morceau chargé a ses métadonnées (la position du lecteur est alors fiable)
+
+function legacyPos(id) {
+  if (!legacyP) {
+    legacyP = new Map();
+    try {
+      for (let k = 0; k < localStorage.length; k++) {
+        const key = localStorage.key(k);
+        if (!key || !key.startsWith(LS_PREFIX + 'p_')) continue;
+        const raw = localStorage.getItem(key) || '';
+        const sep = raw.indexOf('|');
+        const pos = Number(raw.slice(0, sep));
+        if (sep > 0 && Number.isFinite(pos) && pos > 0) legacyP.set(raw.slice(sep + 1), pos);
+      }
+    } catch { /* stockage indisponible */ }
+  }
+  return legacyP.get(id) || 0;
+}
+function getTP(id) {
+  if (tpCache.has(id)) return tpCache.get(id);
+  let v = null;
+  const raw = store.get('tp_' + id);
+  if (raw) {
+    const [p, dd] = raw.split('|').map(Number);
+    if (Number.isFinite(p) && p >= 0) v = { pos: p, dur: Number.isFinite(dd) ? dd : 0 };
+  } else {
+    const lp = legacyPos(id);
+    if (lp) v = { pos: lp, dur: 0 };
+  }
+  tpCache.set(id, v);
+  return v;
+}
+function setTP(id, posMs, durMs) {
+  const v = { pos: Math.max(0, Math.floor(posMs)), dur: Math.max(0, Math.floor(durMs)) };
+  tpCache.set(id, v);
+  store.set('tp_' + id, `${v.pos}|${v.dur}`);
+}
+const isDone = (v) => !!v && v.dur > 0 && v.pos >= v.dur * DONE_RATIO;
+/** Où reprendre ce morceau (secondes) : sa propre position, ou le début s'il est terminé ou à peine commencé. */
+function startPosFor(t) {
+  const v = t && getTP(t.id);
+  return v && !isDone(v) && v.pos > 3000 ? v.pos / 1000 : 0;
+}
+
 function saveProgress() {
   const a = player.album, t = track();
   if (!a || !t || player.finished) return;
-  const pos = Math.floor((audio.currentTime || pendingSeek || 0) * 1000);
-  store.set(`p_${a.id}`, `${pos}|${t.id}`);
+  if (!ready && !pendingSeek) return;           // le lecteur montre encore l'ancien morceau : on n'écrit rien
+  const posMs = Math.floor((ready ? audio.currentTime : pendingSeek) * 1000);
+  const old = getTP(t.id);
+  const durMs = Number.isFinite(audio.duration) && ready ? Math.floor(audio.duration * 1000) : (old ? old.dur : 0);
+  store.set(`p_${a.id}`, `${posMs}|${t.id}`);
   store.set('last_album', a.id);
+  if (posMs > 0 || old) setTP(t.id, posMs, durMs);
 }
 function loadProgress(albumId) {
   const raw = store.get(`p_${albumId}`);
@@ -558,33 +641,104 @@ function loadProgress(albumId) {
   return Number.isFinite(pos) ? { pos, trackId: raw.slice(sep + 1) } : null;
 }
 
+/* Affichage de la progression d'un morceau */
+function fmtLen(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  if (h) return `${h} h ${String(m).padStart(2, '0')} min`;
+  if (m) return `${m} min`;
+  return `${sec} s`;
+}
+function progressInfo(t, live) {
+  const isLive = live && player.album && track() && track().id === t.id && ready && Number.isFinite(audio.duration);
+  const v = isLive ? { pos: audio.currentTime * 1000, dur: audio.duration * 1000 } : getTP(t.id);
+  if (!v || v.pos <= 0) return null;
+  if (isDone(v)) return { pct: 100, text: 'Terminé' };
+  if (v.dur > 0) {
+    const pct = Math.min(99, Math.round((v.pos / v.dur) * 100));
+    return { pct, text: `Écouté ${fmtLen(v.pos / 1000)} · reste ${fmtLen((v.dur - v.pos) / 1000)} · ${pct} %` };
+  }
+  return { pct: 0, text: `Reprise à ${fmtTime(v.pos / 1000)}` };
+}
+function progressHTML(t, live) {
+  const p = progressInfo(t, live);
+  return p ? `<span class="pbar"><i style="width:${p.pct}%"></i></span><span class="ptxt">${esc(p.text)}</span>` : '';
+}
+const listedAlbum = () => viewAlbum;
+function setMarquee(el, text) {
+  el.classList.add('mq');
+  el.innerHTML = `<span class="mq-in">${esc(text)}</span>`;
+}
+/** Titres trop longs : défilement horizontal aller-retour (animation CSS), seulement si le texte dépasse. */
+function fitMarquee() {
+  requestAnimationFrame(() => document.querySelectorAll('.mq').forEach((el) => {
+    const inner = el.firstElementChild;
+    if (!inner) return;
+    el.classList.remove('run');
+    if (!el.clientWidth) return;                     // élément caché : mesuré plus tard
+    const over = inner.scrollWidth - el.clientWidth;
+    if (over > 2) {
+      el.style.setProperty('--mq-d', `-${over + 8}px`);
+      el.style.setProperty('--mq-t', `${Math.max(6, over / 28 + 4).toFixed(1)}s`);
+      el.classList.add('run');
+    }
+  }));
+}
+window.addEventListener('resize', fitMarquee);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitMarquee);
+
+function renderTrackList() {
+  const a = listedAlbum();
+  if (!a) { $('tracks').innerHTML = ''; return; }
+  const here = player.album && player.album.id === a.id;
+  $('tracks').innerHTML = a.tracks.map((x, i) => `
+    <li class="${here && i === player.index ? 'cur' : ''}"><button type="button" data-track="${i}">
+      <span class="n">${i + 1}</span>
+      <span class="tb"><span class="tt mq"><span class="mq-in">${esc(x.title)}</span></span><span class="pg" data-pg="${i}">${progressHTML(x, true)}</span></span></button></li>`).join('');
+}
+let lastRowUpdate = 0;
+function updateTrackRowLive(force = false) {
+  const a = listedAlbum();
+  if (!a || !player.album || player.album.id !== a.id || player.index < 0) return;
+  const now = Date.now();
+  if (!force && now - lastRowUpdate < 1000) return;
+  lastRowUpdate = now;
+  const el = document.querySelector(`[data-pg="${player.index}"]`);
+  const t = track();
+  if (el && t) el.innerHTML = progressHTML(t, true);
+}
+
 function loadTrack(i, startSec = 0, autoplay = true) {
+  saveProgress();                               // mémorise le morceau qu'on quitte
   const t = player.album.tracks[i];
   player.index = i;
   player.finished = false;
+  ready = false;
   srcStage = 0;
   pendingSeek = startSec;
+  store.set(`p_${player.album.id}`, `${Math.floor(startSec * 1000)}|${t.id}`);
+  store.set('last_album', player.album.id);
   audio.src = audioUrl(t.id);
   renderPlayerMeta();
   updateMediaSession();
   if (autoplay) audio.play().catch(() => { /* bloqué par le navigateur : l'utilisateur appuiera sur lecture */ });
 }
 
-function openAlbum(album) {
+/** Ouvre un album : on affiche ses morceaux, rien ne se lance tant qu'on n'a pas choisi un morceau. */
+function openAlbum(album) { showPlayer(album); }
+
+/** Bandeau « Reprendre la lecture » : relance le dernier morceau là où on l'avait laissé. */
+function resumeAlbum(album) {
   showPlayer(album);
-  const loaded = player.album && player.album.id === album.id
-    && player.album.tracks.length === album.tracks.length && !player.finished;
-  if (loaded) {
-    if (audio.paused) audio.play().catch(() => {});
-    return;
-  }
+  const loaded = player.album && player.album.id === album.id && track() && !player.finished;
+  if (loaded) { if (audio.paused) audio.play().catch(() => {}); return; }
   const saved = loadProgress(album.id);
-  let idx = saved ? album.tracks.findIndex((t) => t.id === saved.trackId) : -1;
-  const pos = idx >= 0 ? saved.pos / 1000 : 0;
-  idx = Math.max(idx, 0);
+  const idx = Math.max(saved ? album.tracks.findIndex((t) => t.id === saved.trackId) : -1, 0);
+  saveProgress();                 // mémorise le morceau de l'album qu'on quitte
+  ready = false;
   player.album = album;
   store.set('last_album', album.id);
-  loadTrack(idx, pos, true);
+  loadTrack(idx, startPosFor(album.tracks[idx]) || (saved && saved.trackId === album.tracks[idx].id ? saved.pos / 1000 : 0), true);
 }
 
 const skip = (sec) => {
@@ -592,24 +746,29 @@ const skip = (sec) => {
   const d = Number.isFinite(audio.duration) ? audio.duration : Infinity;
   audio.currentTime = Math.max(0, Math.min(d, audio.currentTime + sec));
 };
-const prevTrack = () => { if (player.album && player.index > 0) loadTrack(player.index - 1, 0, true); };
-const nextTrack = () => { if (player.album && player.index < player.album.tracks.length - 1) loadTrack(player.index + 1, 0, true); };
+const prevTrack = () => { if (player.album && player.index > 0) loadTrack(player.index - 1, startPosFor(player.album.tracks[player.index - 1]), true); };
+const nextTrack = () => { if (player.album && player.index < player.album.tracks.length - 1) loadTrack(player.index + 1, startPosFor(player.album.tracks[player.index + 1]), true); };
 const togglePlay = () => { if (!audio.src) return; if (audio.paused) audio.play().catch(() => {}); else audio.pause(); };
 
 /* Rendu de l'écran de lecture */
 function renderPlayerMeta() {
-  const a = player.album, t = track();
-  if (!a || !t) return;
-  $('albumTitle').textContent = a.title;
+  const a = viewAlbum;
+  if (!a) return;
+  const playingHere = !!(player.album && player.album.id === a.id && track());
+  const t = playingHere ? track() : null;
+  setMarquee($('albumTitle'), a.title);
   $('playerCover').innerHTML = coverHTML(a);
-  $('trackTitle').textContent = t.title;
-  $('trackMeta').textContent = [t.artist, a.year].filter(Boolean).join(' · ');
-  $('tracks').innerHTML = a.tracks.map((x, i) => `
-    <li class="${i === player.index ? 'cur' : ''}"><button type="button" data-track="${i}">
-      <span class="n">${i + 1}</span><span class="tt">${esc(x.title)}</span></button></li>`).join('');
+  $('transport').hidden = !playingHere;
+  $('pickHint').hidden = playingHere;
+  if (t) {
+    $('trackTitle').textContent = t.title;
+    $('trackMeta').textContent = [t.artist, a.year].filter(Boolean).join(' · ');
+  }
+  renderTrackList();
   updateProgressUI();
   updatePlayButton();
   renderMini();
+  fitMarquee();
 }
 
 function updatePlayButton() {
@@ -631,11 +790,12 @@ function renderMini() {
   box.hidden = !show;
   document.body.classList.toggle('has-mini', show);
   if (!show) return;
-  $('miniTitle').textContent = t.title;
-  $('miniSub').textContent = a.title;
+  setMarquee($('miniTitle'), t.title);
+  setMarquee($('miniSub'), a.title);
   const key = a.id + '|' + (a.coverId || '');
   if (key !== miniCoverKey) { miniCoverKey = key; $('miniCover').innerHTML = coverHTML(a); }
   updateMiniProgress();
+  fitMarquee();
 }
 function updateMiniProgress() {
   const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
@@ -653,6 +813,7 @@ function updateProgressUI() {
   }
   $('tDur').textContent = fmtTime(dur);
   updateMiniProgress();
+  updateTrackRowLive();
 }
 
 /* Commandes écran verrouillé / casque / notifications */
@@ -698,6 +859,7 @@ function updatePositionState() {
 
 /* Événements du lecteur audio */
 audio.addEventListener('loadedmetadata', () => {
+  ready = true;
   if (pendingSeek > 0) {
     try { audio.currentTime = Math.max(0, Math.min(pendingSeek, (audio.duration || pendingSeek) - 1)); } catch { /* ignoré */ }
   }
@@ -716,12 +878,15 @@ audio.addEventListener('pause', () => {
   updatePlayButton();
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
   saveProgress();
+  updateTrackRowLive(true);
 });
 audio.addEventListener('ended', () => {
   const a = player.album;
   if (!a) return;
+  const cur = track();
+  if (cur) { const dm = Number.isFinite(audio.duration) ? Math.floor(audio.duration * 1000) : ((getTP(cur.id) || {}).dur || 0); setTP(cur.id, dm, dm); updateTrackRowLive(true); }
   if (player.index < a.tracks.length - 1) {
-    loadTrack(player.index + 1, 0, true);
+    loadTrack(player.index + 1, startPosFor(a.tracks[player.index + 1]), true);
   } else {
     // Album terminé : la prochaine écoute repartira du début.
     store.del(`p_${a.id}`);
@@ -771,11 +936,11 @@ function showPlayer(album) {
     libraryScroll = window.scrollY;
     history.pushState({ player: true }, '');
   }
+  viewAlbum = album;
   $('library').hidden = true;
   $('player').hidden = false;
-  renderMini();
   window.scrollTo(0, 0);
-  if (player.album && player.album.id === album.id) renderPlayerMeta();
+  renderPlayerMeta();
 }
 
 function showLibrary() {
@@ -784,6 +949,7 @@ function showLibrary() {
   renderToolbar();
   renderContent();
   renderMini();
+  fitMarquee();
   window.scrollTo(0, libraryScroll);
 }
 
@@ -821,14 +987,25 @@ $('sort').addEventListener('change', (e) => {
 });
 
 $('content').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open]');
+  const el = e.target.closest('[data-open],[data-resume]');
   if (!el) return;
-  const album = albums.find((a) => a.id === el.dataset.open);
-  if (album) openAlbum(album);
+  const album = albums.find((a) => a.id === (el.dataset.open || el.dataset.resume));
+  if (!album) return;
+  if (el.dataset.resume) resumeAlbum(album); else openAlbum(album);
 });
 $('tracks').addEventListener('click', (e) => {
   const el = e.target.closest('[data-track]');
-  if (el && player.album) loadTrack(Number(el.dataset.track), 0, true);
+  if (!el || !viewAlbum) return;
+  const i = Number(el.dataset.track);
+  if (player.album && player.album.id === viewAlbum.id) {
+    if (i === player.index && audio.src && !player.finished) { togglePlay(); return; }
+  } else {
+    saveProgress();                 // mémorise le morceau de l'album qu'on quitte
+    ready = false;
+    player.album = viewAlbum;
+    store.set('last_album', viewAlbum.id);
+  }
+  loadTrack(i, startPosFor(viewAlbum.tracks[i]), true);
 });
 
 $('playBtn').addEventListener('click', togglePlay);

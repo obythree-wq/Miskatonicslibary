@@ -1,9 +1,10 @@
 # Miskatonic's Archives : guide de mise en ligne pas à pas
 
-**Version 1.4** (le numéro s'affiche en bas de la liste des albums)
+**Version 2.0** (le numéro s'affiche en bas de la liste des albums)
 
 ## Historique des versions
 
+- **2.0** : titres longs défilants ; morceaux secrets (`Titre #motclé.mp3`) ; titre d'album = nom du dossier ; l'ouverture d'un album ne lance plus la lecture ; reprise de lecture par morceau avec progression visible ; tri « Année de création ».
 - **1.4** : en mosaïque, les couvertures restent alignées sur une même ligne même quand un titre passe sur deux lignes.
 - **1.3.2** : relais plus économe (au plus 2 appels à Google par vérification, quel que soit le nombre d'albums) ; en cas d'échec de lecture, le message indique la réponse du relais.
 - **1.3.1** : le relais ne dépend plus du champ « parents » de Google (corrige l'erreur « dossier introuvable » en mode relais) ; le message d'erreur donne plus de détails.
@@ -99,13 +100,26 @@ L'icône est le logo des archives et l'application s'appelle « Miskatonic's Arc
 - **Fermeture :** quand l'application est fermée (glissée hors du sélecteur d'applications), le système arrête la lecture.
   La position est enregistrée toutes les 2 secondes : à la réouverture, le bandeau **« Reprendre la lecture »**
   relance l'album au bon morceau, à quelques secondes près.
-- **Albums secrets :** dans le Drive, ajoutez `#motclé` à la fin du nom d'un dossier d'album, par exemple
-  `Le Grimoire #necronomicon`. Cet album reste invisible. Quand on tape exactement `necronomicon` dans la barre de
-  recherche (majuscules et accents sans importance), il apparaît, la recherche se vide et l'album reste visible
-  ensuite sur cet appareil. Plusieurs albums peuvent partager le même mot clé, et chaque mot clé peut être différent.
-  Le nom affiché est celui du dossier sans le `#motclé` (ou le titre de l'album contenu dans les mp3, s'il existe).
+- **Albums et morceaux secrets :** dans le Drive, ajoutez `#motclé` à la fin du nom d'un dossier d'album, par exemple
+  `Le Grimoire #necronomicon`, ou à la fin du nom d'un fichier mp3, par exemple `Chapitre 5 #sesame.mp3` : seul ce
+  morceau est caché, au milieu d'un album visible. Rien n'apparaît tant qu'on n'a pas tapé exactement le mot clé
+  dans la barre de recherche (majuscules et accents sans importance). La recherche se vide alors, l'album ou le
+  morceau est révélé et reste visible ensuite sur cet appareil. Plusieurs éléments peuvent partager le même mot clé.
+  Le nom affiché est celui du dossier ou du fichier sans le `#motclé`.
+  Attention : un `#` suivi uniquement de chiffres (« Session #3 ») n'est **pas** un mot clé, mais tout autre
+  `#texte` à la fin d'un nom en est un : évitez-le dans les noms ordinaires.
   À savoir : c'est de la discrétion, pas de la sécurité. Le dossier Drive reste accessible à toute personne qui a le
   lien, et le déverrouillage est à refaire sur chaque appareil (ou si les données du site sont effacées).
+- **Titre d'un album :** c'est toujours le nom du dossier (sans `#motclé`). Les étiquettes des mp3 ne servent plus
+  qu'aux titres de morceaux, à l'artiste et à l'année.
+- **Lecture :** ouvrir un album n'en lance pas la lecture : on choisit un morceau. Le bandeau « Reprendre la
+  lecture » (en haut de la liste) relance le dernier morceau là où il en était.
+- **Reprise par morceau :** chaque morceau garde sa position. Sur chaque morceau commencé s'affichent une barre de
+  progression et « Écouté 12 min · reste 8 min · 60 % » (ou « Terminé »). Retoucher un morceau commencé le reprend
+  où on l'avait laissé ; un morceau terminé repart du début. Toucher le morceau en cours le met en pause.
+- **Titres longs :** quand un titre dépasse, il défile doucement de gauche à droite pour qu'on puisse le lire en entier.
+- **Tri « Année de création » :** ordre chronologique d'après l'année inscrite dans les mp3 (sans année : à la fin).
+
 - **Données :** la position est enregistrée sur chaque appareil séparément. Elle est perdue si l'on supprime l'icône
   ou si l'on efface les données du site dans le navigateur.
 - **Internet :** nécessaire pour écouter. La liste déjà chargée reste visible sans connexion.

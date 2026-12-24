@@ -45,6 +45,7 @@
             <option value="TITLE">Trier : Alphabétique</option>
             <option value="ARTIST">Trier : Artistes</option>
             <option value="DATE">Trier : Date d'ajout</option>
+            <option value="YEAR">Trier : Année de création</option>
           </select>
         </label>
       </div>
@@ -64,6 +65,8 @@
 
     <div class="player-body">
       <div id="playerCover" class="player-cover"></div>
+      <p id="pickHint" class="pick muted">Choisissez un morceau pour lancer la lecture.</p>
+      <div id="transport" hidden>
       <h2 id="trackTitle"></h2>
       <p id="trackMeta" class="muted"></p>
 
@@ -76,6 +79,7 @@
         <button id="playBtn" class="play-btn" type="button" aria-label="Lecture"></button>
         <button id="fwdSkipBtn" class="icon-btn big skip fwd" type="button" aria-label="Avancer de 15 secondes"></button>
         <button id="nextBtn" class="icon-btn big" type="button" aria-label="Morceau suivant"></button>
+      </div>
       </div>
 
       <ol id="tracks" class="tracks"></ol>
